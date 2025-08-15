@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin - CATALINA STORE</title>
+<link rel="icon" href="https://i.postimg.cc/Xv8KbLwQ/C-icon.png" />
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root{--accent:#00bfff;--muted:#9fb4c8}
+  body{margin:0;font-family:'Montserrat',system-ui;background:#071224;color:#fff;padding:18px;direction:inherit}
+  header{font-weight:800;color:var(--accent);font-size:20px;margin-bottom:12px}
+  .grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+  .panel{background:#0f1720;padding:14px;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+  label{display:block;margin-top:8px;color:var(--muted)}
+  input,textarea{width:100%;padding:10px;margin-top:6px;border-radius:6px;border:0;background:#0b1220;color:#fff}
+  button{background:linear-gradient(180deg,#0ea5ff,#00bfff);border:0;padding:10px 12px;border-radius:8px;color:#051522;font-weight:800;cursor:pointer;margin-top:10px}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,0.03);text-align:left;font-size:14px}
+  .smallBtn{background:transparent;border:1px solid rgba(255,255,255,0.05);padding:6px 8px;border-radius:6px;color:var(--muted);cursor:pointer}
+  .row-actions{display:flex;gap:8px}
+  .searchRow{display:flex;gap:8px;align-items:center}
+  .note{color:var(--muted);font-size:13px;margin-top:6px}
+  .langRow{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}
+  .langRow button{background:transparent;border:1px solid rgba(255,255,255,0.04);padding:6px 8px;border-radius:6px;color:var(--muted);cursor:pointer}
+</style>
+</head>
+<body>
+
+<header id="adminHeader">Admin - CATALINA STORE</header>
+
+<div class="langRow">
+  <button onclick="window.setAdminLang('en')" id="adminEN">EN</button>
+  <button onclick="window.setAdminLang('ar')" id="adminAR">AR</button>
+</div>
+
+<div class="grid">
+  <div>
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong id="prodLabel">Products</strong>
+        <div class="searchRow">
+          <input id="adminSearch" placeholder="">
+          <button class="smallBtn" onclick="window.handleAdminSearch()" id="adminSearchBtn"></button>
+        </div>
+      </div>
+
+      <table id="productsTable">
+        <thead><tr><th id="thName">Name</th><th id="thPrice">Price (MAD)</th><th id="thActions">Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel" style="margin-top:12px">
+      <strong id="notesLabel">Notes</strong>
+      <div class="note" id="notesText">Price must be entered in MAD. The store converts to USD for display.</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <strong id="formTitle">Add / Edit Product</strong>
+      <label id="lblName">Name</label>
+      <input id="nameInput" placeholder="">
+      <label id="lblPrice">Price (MAD)</label>
+      <input id="priceInput" type="number" placeholder="">
+      <label id="lblDesc">Description</label>
+      <textarea id="descInput" rows="5" placeholder=""></textarea>
+      <label id="lblImg">Image URL</label>
+      <input id="imgInput" placeholder="">
+      <div style="display:flex;gap:8px">
+        <button onclick="window.saveProduct()" id="saveBtn">Save / Add</button>
+        <button class="smallBtn" onclick="window.resetForm()" id="resetBtn">Reset</button>
+      </div>
+      <div id="preview" style="margin-top:12px"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.1.0/firebase-app.js";
+  import { getFirestore, collection, addDoc, updateDoc, doc, deleteDoc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.1.0/firebase-firestore.js";
+
+  // translations
+  const locales = {
+    en: {
+      prodLabel:'Products', searchPlaceholder:'Search...', searchBtn:'Search',
+      thName:'Name', thPrice:'Price (MAD)', thActions:'Actions',
+      notesLabel:'Notes', notesText:'Price must be entered in MAD. The store converts to USD for display.',
+      formTitle:'Add / Edit Product', lblName:'Name', lblPrice:'Price (MAD)', lblDesc:'Description', lblImg:'Image URL',
+      saveBtn:'Save / Add', resetBtn:'Reset', editBtn:'Edit', deleteBtn:'Delete', confirmDelete:'Are you sure?'
+    },
+    ar: {
+      prodLabel:'المنتجات', searchPlaceholder:'بحث...', searchBtn:'ابحث',
+      thName:'الاسم', thPrice:'السعر (MAD)', thActions:'أفعال',
+      notesLabel:'ملاحظات', notesText:'السعر يُدخل بالدرهم (MAD). عند عرض المتجر سيتم تحويله إلى USD.',
+      formTitle:'إضافة / تعديل منتج', lblName:'الاسم', lblPrice:'السعر (MAD)', lblDesc:'الوصف', lblImg:'رابط الصورة',
+      saveBtn:'حفظ / إضافة', resetBtn:'إعادة تعيين', editBtn:'تعديل', deleteBtn:'حذف', confirmDelete:'هل أنت متأكد؟'
+    }
+  };
+
+  // firebase
+  const firebaseConfig = {
+    apiKey: "AIzaSyAJ8S2ZdFR6mF2UnGSBBBhODVsox_Zzdik",
+    authDomain: "ali-boujida.firebaseapp.com",
+    projectId: "ali-boujida",
+    storageBucket: "ali-boujida.firebasestorage.app",
+    messagingSenderId: "946504829929",
+    appId: "1:946504829929:web:9f0f36904e55dd4cea1978",
+    measurementId: "G-B1CZLY3QZ8"
+  };
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  let editingId = null;
+  let productsCache = [];
+  let adminLang = localStorage.getItem('CAT_admin_lang') || 'en';
+
+  const tbody = document.querySelector('#productsTable tbody');
+
+  function t(key){ return locales[adminLang][key] || key }
+
+  // set language
+  window.setAdminLang = function(lang){
+    adminLang = lang; localStorage.setItem('CAT_admin_lang', lang);
+    document.documentElement.lang = lang;
+    document.documentElement.dir = (lang==='ar') ? 'rtl' : 'ltr';
+    // update UI labels
+    document.getElementById('prodLabel').innerText = t('prodLabel');
+    document.getElementById('adminSearch').placeholder = t('searchPlaceholder');
+    document.getElementById('adminSearchBtn').innerText = t('searchBtn');
+    document.getElementById('thName').innerText = t('thName');
+    document.getElementById('thPrice').innerText = t('thPrice');
+    document.getElementById('thActions').innerText = t('thActions');
+    document.getElementById('notesLabel').innerText = t('notesLabel');
+    document.getElementById('notesText').innerText = t('notesText');
+    document.getElementById('formTitle').innerText = t('formTitle');
+    document.getElementById('lblName').innerText = t('lblName');
+    document.getElementById('lblPrice').innerText = t('lblPrice');
+    document.getElementById('lblDesc').innerText = t('lblDesc');
+    document.getElementById('lblImg').innerText = t('lblImg');
+    document.getElementById('saveBtn').innerText = t('saveBtn');
+    document.getElementById('resetBtn').innerText = t('resetBtn');
+    renderAdminList(productsCache);
+    renderPreview();
+    document.getElementById('adminEN').style.opacity = (lang==='en')? '1':'0.6';
+    document.getElementById('adminAR').style.opacity = (lang==='ar')? '1':'0.6';
+  };
+
+  // load products (live)
+  function loadAdminProducts(){
+    const q = query(collection(db,'products'), orderBy('name'));
+    onSnapshot(q, snap=>{
+      productsCache = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+      renderAdminList(productsCache);
+    }, err=>console.error(err));
+  }
+
+  function renderAdminList(list){
+    tbody.innerHTML = '';
+    list.forEach(p=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td style="max-width:260px">${escapeHtml(p.name)}</td>
+                      <td>${Number(p.price).toFixed(2)}</td>
+                      <td class="row-actions">
+                        <button class="smallBtn" onclick="window.editProduct('${p.id}')">${t('editBtn')}</button>
+                        <button class="smallBtn" onclick="window.deleteProduct('${p.id}')">${t('deleteBtn')}</button>
+                      </td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  window.editProduct = function(id){
+    const p = productsCache.find(x=>x.id===id);
+    if(!p) return;
+    editingId = id;
+    document.getElementById('nameInput').value = p.name;
+    document.getElementById('priceInput').value = p.price;
+    document.getElementById('descInput').value = p.description || '';
+    document.getElementById('imgInput').value = p.img || '';
+    renderPreview();
+  }
+
+  window.deleteProduct = async function(id){
+    if(!confirm(t('confirmDelete'))) return;
+    await deleteDoc(doc(db,'products',id));
+    alert(adminLang==='ar' ? 'تم الحذف' : 'Deleted');
+  }
+
+  window.saveProduct = async function(){
+    const name = document.getElementById('nameInput').value.trim();
+    const price = parseFloat(document.getElementById('priceInput').value);
+    const description = document.getElementById('descInput').value.trim();
+    const img = document.getElementById('imgInput').value.trim();
+    if(!name || isNaN(price) || !img){ alert(adminLang==='ar' ? 'الرجاء ملء الاسم والسعر ورابط الصورة' : 'Please fill name, price and image URL'); return; }
+    const payload = { name, price, description, img };
+    if(editingId){
+      await updateDoc(doc(db,'products',editingId), payload);
+      alert(adminLang==='ar' ? 'تم التعديل' : 'Updated');
+      editingId = null;
+    } else {
+      await addDoc(collection(db,'products'), payload);
+      alert(adminLang==='ar' ? 'تم الإضافة' : 'Added');
+    }
+    resetForm();
+  }
+
+  window.resetForm = function(){
+    editingId = null;
+    document.getElementById('nameInput').value = '';
+    document.getElementById('priceInput').value = '';
+    document.getElementById('descInput').value = '';
+    document.getElementById('imgInput').value = '';
+    renderPreview();
+  }
+
+  function renderPreview(){
+    const name = document.getElementById('nameInput').value.trim() || (adminLang==='ar' ? 'عنوان المنتج' : 'Product Title');
+    const price = document.getElementById('priceInput').value || '0';
+    const desc = document.getElementById('descInput').value || (adminLang==='ar' ? 'وصف مختصر للمنتج يظهر في المعاينة' : 'Short description for preview');
+    const img = document.getElementById('imgInput').value || 'https://via.placeholder.com/300x200?text=Preview';
+    document.getElementById('preview').innerHTML = `<div style="display:flex;gap:10px;align-items:center">
+      <img src="${escapeHtml(img)}" style="width:120px;height:80px;object-fit:cover;border-radius:6px">
+      <div>
+        <div style="font-weight:800">${escapeHtml(name)}</div>
+        <div style="color:var(--muted)">${escapeHtml(desc)}</div>
+        <div style="margin-top:6px;font-weight:800">${Number(price).toFixed(2)} MAD</div>
+      </div>
+    </div>`;
+  }
+
+  document.getElementById('imgInput').addEventListener('input', renderPreview);
+  document.getElementById('nameInput').addEventListener('input', renderPreview);
+  document.getElementById('priceInput').addEventListener('input', renderPreview);
+  document.getElementById('descInput').addEventListener('input', renderPreview);
+
+  window.handleAdminSearch = function(){
+    const q = (document.getElementById('adminSearch').value||'').trim().toLowerCase();
+    if(!q) renderAdminList(productsCache);
+    else renderAdminList(productsCache.filter(p=> (p.name + ' ' + (p.description||'')).toLowerCase().includes(q)));
+  }
+
+  function escapeHtml(s){ return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') }
+
+  // init admin UI
+  window.setAdminLang = window.setAdminLang || function(l){ adminLang = l; localStorage.setItem('CAT_admin_lang', l); };
+  setTimeout(()=>{ // small delay to ensure DOM ready
+    window.setAdminLang(adminLang);
+    loadAdminProducts();
+    renderPreview();
+    document.getElementById('adminEN').style.opacity=(adminLang==='en')? '1':'0.6';
+    document.getElementById('adminAR').style.opacity=(adminLang==='ar')? '1':'0.6';
+  },50);
+
+</script>
+</body>
+</html>
